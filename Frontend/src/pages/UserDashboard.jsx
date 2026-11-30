@@ -10,7 +10,6 @@ import AlertRulesPanel from '../components/alerts/AlertRulesPanel';
 import AddDeviceModal from '../components/modals/AddDeviceModal';
 import AddAlertModal from '../components/modals/AddAlertModal';
 import {
-  getDevices,
   createDevice,
   updateDevice,
   deleteDevice,
@@ -20,11 +19,9 @@ import { getDeviceTelemetry } from '../api/metricsApi';
 import {
   createAlertRule,
   getAlertRules,
-  getAlerts,
   updateAlertRule,
   deleteAlertRule
 } from '../api/alertApi';
-import { DEFAULT_ALERTS, DEFAULT_RULES } from '../data/mockData';
 
 function parseOsSelection(osLabel = '') {
   if (osLabel.toLowerCase().includes('linux')) {
@@ -42,7 +39,6 @@ function toHostname(name = '') {
     .replace(/^-|-$/g, '');
   return cleaned || 'WORKSTATION-01';
 }
-
 
 function normalizeTelemetryPoints(raw) {
   // Handle the response from the backend:
@@ -85,7 +81,6 @@ function normalizeTelemetryPoints(raw) {
   );
 }
 
-
 export default function UserDashboard({
   currentUser,
   session,
@@ -126,8 +121,8 @@ export default function UserDashboard({
   const [submittingAlert, setSubmittingAlert] = useState(false);
 
   const [localDevices, setLocalDevices] = useState(devices);
-  const [localRules, setLocalRules] = useState(DEFAULT_RULES);
-  const [localAlerts, setLocalAlerts] = useState(DEFAULT_ALERTS);
+  const [localRules, setLocalRules] = useState([]);
+  const [localAlerts, setLocalAlerts] = useState([]);
   const [localScript, setLocalScript] = useState(setupScript);
   const [localCopied, setLocalCopied] = useState(false);
   const [submittingDevice, setSubmittingDevice] = useState(false);
@@ -252,10 +247,11 @@ export default function UserDashboard({
   };
 
   const handleOpenAlertModal = () => {
-  setAlertError('');
-  setRuleDeviceId(activeDevice?.id || fleetSource[0]?.id || '');
-  setIsAlertModalOpen(true);
-};
+    setAlertError('');
+    setRuleDeviceId(activeDevice?.id || fleetSource[0]?.id || '');
+    setRuleEmail(currentUser?.email || '');
+    setIsAlertModalOpen(true);
+  };
 
   async function resolveAccessToken() {
     if (session?.access_token) return session.access_token;
@@ -264,50 +260,48 @@ export default function UserDashboard({
   }
 
   const handleDownloadConfig = async (deviceId) => {
-  const token = session?.access_token || currentUser?.access_token || '';
+    const token = session?.access_token || currentUser?.access_token || '';
 
-  if (!token) {
-    throw new Error('Authentication token is missing');
-  }
+    if (!token) {
+      throw new Error('Authentication token is missing');
+    }
 
-  return await downloadDeviceConfig(deviceId, token);
-};
+    return await downloadDeviceConfig(deviceId, token);
+  };
 
   useEffect(() => {
-  async function loadAlertRules() {
-    try {
-      const token = await resolveAccessToken();
+    async function loadAlertRules() {
+      try {
+        const token = await resolveAccessToken();
 
-      if (!token) return;
+        if (!token) return;
 
-      const result = await getAlertRules(token);
+        const result = await getAlertRules(token);
 
-      const formattedRules = (result.rules || []).map((rule) => {
-        const device = deviceList.find(
-          (d) => d.id === rule.device_id
-        );
+        const formattedRules = (result.rules || []).map((rule) => {
+          const device = deviceList.find((d) => d.id === rule.device_id);
 
-        return {
-          id: rule.id,
-          deviceName: device?.name || device?.device_name || 'Unknown Device',
-          metricLabel: rule.metric_type.toUpperCase(),
-          metricKey: rule.metric_type,
-          threshold: rule.threshold_value,
-          recipient: 'Not configured',
-          cooldown: `${rule.cooldown_minutes ?? 15} minutes`,
-          enabled: rule.is_enabled
-        };
-      });
+          return {
+            id: rule.id,
+            deviceName: device?.name || device?.device_name || 'Unknown Device',
+            metricLabel: rule.metric_type.toUpperCase(),
+            metricKey: rule.metric_type,
+            threshold: rule.threshold_value,
+            recipient: rule.recipient || currentUser?.email || 'Not configured',
+            cooldown: `${rule.cooldown_minutes ?? 15} minutes`,
+            enabled: rule.is_enabled
+          };
+        });
 
-      setRules(formattedRules);
-    } catch (error) {
-      console.error('Failed to load alert rules:', error.message);
-      setAlertError('Could not load saved alert rules');
+        setRules(formattedRules);
+      } catch (error) {
+        console.error('Failed to load alert rules:', error.message);
+        setAlertError('Could not load saved alert rules');
+      }
     }
-  }
 
-  loadAlertRules();
-}, [session?.access_token, currentUser?.access_token, deviceList]);
+    loadAlertRules();
+  }, [session?.access_token, currentUser?.access_token, currentUser?.email, deviceList]);
 
   async function onAddDeviceSubmit(e) {
     e.preventDefault();
@@ -331,26 +325,26 @@ export default function UserDashboard({
       const result = await createDevice(payload, authToken);
       const rawDevice = result.data || result.device;
 
-    if (rawDevice) {
-      const created = {
-        ...rawDevice,
-        id: rawDevice.id,
-        name: rawDevice.device_name || rawDevice.name,
-        status: rawDevice.agent_status || 'offline',
-        ip: rawDevice.ip_address || rawDevice.ip || '',
-        os: rawDevice.os_name || rawDevice.os || 'Windows',
-        userId: rawDevice.user_id || rawDevice.userId,
-      };
+      if (rawDevice) {
+        const created = {
+          ...rawDevice,
+          id: rawDevice.id,
+          name: rawDevice.device_name || rawDevice.name,
+          status: rawDevice.agent_status || 'offline',
+          ip: rawDevice.ip_address || rawDevice.ip || '',
+          os: rawDevice.os_name || rawDevice.os || 'Windows',
+          userId: rawDevice.user_id || rawDevice.userId,
+        };
 
-      setGeneratedDevice?.(created);
+        setGeneratedDevice?.(created);
 
-      updateDevices((prev) => [
-        created,
-        ...prev.filter((d) => d.id !== created.id),
-      ]);
+        updateDevices((prev) => [
+          created,
+          ...prev.filter((d) => d.id !== created.id),
+        ]);
 
-      setSelectedDeviceId?.(created.id);
-    }
+        setSelectedDeviceId?.(created.id);
+      }
       updateScript(result.setup_script || '');
     } catch (err) {
       setDeviceError(err.message || 'Could not register device');
@@ -360,95 +354,95 @@ export default function UserDashboard({
   }
 
   async function onAddAlertSubmit(e) {
-  e.preventDefault();
+    e.preventDefault();
 
-  const selectedDeviceId =
-  ruleDeviceId || activeDevice?.id || fleetSource[0]?.id;
+    const selectedDeviceId =
+      ruleDeviceId || activeDevice?.id || fleetSource[0]?.id;
 
-if (!selectedDeviceId) {
-  setAlertError('No registered device found');
-  return;
-}
+    if (!selectedDeviceId) {
+      setAlertError('No registered device found');
+      return;
+    }
 
-  try {
-    setSubmittingAlert(true);
-    setAlertError('');
+    try {
+      setSubmittingAlert(true);
+      setAlertError('');
 
-    const token = await resolveAccessToken();
+      const token = await resolveAccessToken();
 
-    const payload = {
-      device_id: selectedDeviceId,
-      metric_type: ruleMetric,
-      operator: '>',
-      threshold_value: Number(ruleThreshold),
-      severity: 'warning',
-      cooldown_minutes: Number(ruleCooldown)
-    };
+      const payload = {
+        device_id: selectedDeviceId,
+        metric_type: ruleMetric,
+        operator: '>',
+        threshold_value: Number(ruleThreshold),
+        severity: 'warning',
+        cooldown_minutes: Number(ruleCooldown)
+      };
 
-    const result = await createAlertRule(payload, token);
+      const result = await createAlertRule(payload, token);
 
-    const savedRule = result.rule;
-const selectedDevice = fleetSource.find(
-  (device) => device.id === savedRule.device_id
-);
+      const savedRule = result.rule;
+      const selectedDevice = fleetSource.find(
+        (device) => device.id === savedRule.device_id
+      );
 
-const newRule = {
-  id: savedRule.id,
-  deviceName: selectedDevice?.name || selectedDevice?.device_name || 'Device',
-  metricLabel: savedRule.metric_type.toUpperCase(),
-  metricKey: savedRule.metric_type,
-  threshold: savedRule.threshold_value,
-  recipient: ruleEmail || 'Not configured',
-  cooldown: `${savedRule.cooldown_minutes} minutes`,
-  enabled: savedRule.is_enabled
-};
+      const newRule = {
+        id: savedRule.id,
+        deviceName: selectedDevice?.name || selectedDevice?.device_name || 'Device',
+        metricLabel: savedRule.metric_type.toUpperCase(),
+        metricKey: savedRule.metric_type,
+        threshold: savedRule.threshold_value,
+        recipient: ruleEmail.trim() || currentUser?.email || 'Not configured',
+        cooldown: `${savedRule.cooldown_minutes} minutes`,
+        enabled: savedRule.is_enabled
+      };
 
-setRules((prev) => [newRule, ...prev]);
+      setRules((prev) => [newRule, ...prev]);
 
-    setIsAlertModalOpen(false);
-  } catch (err) {
-    setAlertError(err.message || 'Failed to create alert rule');
-  } finally {
-    setSubmittingAlert(false);
+      setIsAlertModalOpen(false);
+    } catch (err) {
+      setAlertError(err.message || 'Failed to create alert rule');
+    } finally {
+      setSubmittingAlert(false);
+    }
   }
-}
 
-async function handleToggleAlertRule(ruleId) {
-  const rule = rules.find((r) => r.id === ruleId);
-  if (!rule) return;
+  async function handleToggleAlertRule(ruleId) {
+    const rule = rules.find((r) => r.id === ruleId);
+    if (!rule) return;
 
-  try {
-    const token = await resolveAccessToken();
+    try {
+      const token = await resolveAccessToken();
 
-    await updateAlertRule(
-      ruleId,
-      { is_enabled: !rule.enabled },
-      token
-    );
+      await updateAlertRule(
+        ruleId,
+        { is_enabled: !rule.enabled },
+        token
+      );
 
-    setRules((prev) =>
-      prev.map((r) =>
-        r.id === ruleId
-          ? { ...r, enabled: !r.enabled }
-          : r
-      )
-    );
-  } catch (error) {
-    setAlertError(error.message || 'Failed to update alert rule');
+      setRules((prev) =>
+        prev.map((r) =>
+          r.id === ruleId
+            ? { ...r, enabled: !r.enabled }
+            : r
+        )
+      );
+    } catch (error) {
+      setAlertError(error.message || 'Failed to update alert rule');
+    }
   }
-}
 
-async function handleDeleteAlertRule(ruleId) {
-  try {
-    const token = await resolveAccessToken();
+  async function handleDeleteAlertRule(ruleId) {
+    try {
+      const token = await resolveAccessToken();
 
-    await deleteAlertRule(ruleId, token);
+      await deleteAlertRule(ruleId, token);
 
-    setRules((prev) => prev.filter((r) => r.id !== ruleId));
-  } catch (error) {
-    setAlertError(error.message || 'Failed to delete alert rule');
+      setRules((prev) => prev.filter((r) => r.id !== ruleId));
+    } catch (error) {
+      setAlertError(error.message || 'Failed to delete alert rule');
+    }
   }
-}
 
   async function handleCopyCommand() {
     if (onCopyCommand) {
@@ -459,7 +453,6 @@ async function handleDeleteAlertRule(ruleId) {
     updateCopied(true);
     setTimeout(() => updateCopied(false), 2000);
   }
-
 
   const handleOpenEditModal = () => {
     if (!activeDevice) return;
@@ -505,7 +498,6 @@ async function handleDeleteAlertRule(ruleId) {
         token
       );
 
-      // Update local dashboard state
       updateDevices((prev) =>
         prev.map((device) =>
           device.id === editingDevice.id
@@ -532,49 +524,41 @@ async function handleDeleteAlertRule(ruleId) {
     }
   }
 
-  // const handleOpenDeleteModal = () => {
-  //   if (!activeDevice) return;
-
-  //   setDeviceActionError('');
-  //   setIsDeleteModalOpen(true);
-  // };
-
   function handleOpenDeleteModal() {
-  setDeleteError('');
-  setCommandCopied(false);
-  setShowDeleteModal(true);
-}
-
-async function handleDeleteDevice() {
-  if (!activeDevice) return;
-
-  try {
-    setDeletingDevice(true);
     setDeleteError('');
-
-    const token = await resolveAccessToken();
-
-    if (!token) {
-      throw new Error('Authentication token is missing');
-    }
-
-    const deletedId = activeDevice.id;
-
-    await deleteDevice(deletedId, token);
-
-    updateDevices((prev) =>
-      prev.filter((device) => device.id !== deletedId)
-    );
-
-    setSelectedDeviceId?.(null);
-    setShowDeleteModal(false);
-
-  } catch (error) {
-    setDeleteError(error.message || 'Failed to delete device');
-  } finally {
-    setDeletingDevice(false);
+    setCommandCopied(false);
+    setShowDeleteModal(true);
   }
-}
+
+  async function handleDeleteDevice() {
+    if (!activeDevice) return;
+
+    try {
+      setDeletingDevice(true);
+      setDeleteError('');
+
+      const token = await resolveAccessToken();
+
+      if (!token) {
+        throw new Error('Authentication token is missing');
+      }
+
+      const deletedId = activeDevice.id;
+
+      await deleteDevice(deletedId, token);
+
+      updateDevices((prev) =>
+        prev.filter((device) => device.id !== deletedId)
+      );
+
+      setSelectedDeviceId?.(null);
+      setShowDeleteModal(false);
+    } catch (error) {
+      setDeleteError(error.message || 'Failed to delete device');
+    } finally {
+      setDeletingDevice(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
