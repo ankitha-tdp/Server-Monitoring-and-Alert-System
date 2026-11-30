@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { INITIAL_USERS, INITIAL_DEVICES, generateInitialSeries } from './data/mockData';
 import LoginRegister from './pages/LoginRegister';
 import UserDashboard from './pages/UserDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import { loginUser, registerUser, getCurrentUser, logoutUser } from './api/authApi';
 import { getDevices } from './api/deviceApi';
+import { getAlerts, acknowledgeAlert } from './api/alertApi';
 import { getAdminUsers, getAdminDevices, deleteAdminUser } from './api/adminApi';
 
 const INITIAL_ALERT_RULES = [
@@ -15,6 +16,7 @@ const INITIAL_ALERT_RULES = [
     metricKey: 'cpu',
     threshold: 80,
     recipient: 'user@syspulse.dev',
+    phonePreview: '+91 98765 43210',
     cooldown: '15 mins',
     enabled: true
   },
@@ -25,6 +27,7 @@ const INITIAL_ALERT_RULES = [
     metricKey: 'ram',
     threshold: 85,
     recipient: 'user@syspulse.dev',
+    phonePreview: '+91 98765 43210',
     cooldown: '1 hour',
     enabled: true
   },
@@ -35,6 +38,7 @@ const INITIAL_ALERT_RULES = [
     metricKey: 'cpu',
     threshold: 85,
     recipient: 'user@syspulse.dev',
+    phonePreview: '+91 98765 43210',
     cooldown: '15 mins',
     enabled: true
   },
@@ -45,6 +49,7 @@ const INITIAL_ALERT_RULES = [
     metricKey: 'ram',
     threshold: 90,
     recipient: 'ops-alerts@syspulse.dev',
+    phonePreview: '+91 98765 43211',
     cooldown: '30 mins',
     enabled: true
   }
@@ -56,26 +61,47 @@ const INITIAL_DISPATCHED_ALERTS = [
     deviceName: 'PROD-API-01',
     message: 'CPU Utilization reached 87.4% (Limit: 85%)',
     recipient: 'user@syspulse.dev',
+    phonePreview: '+91 98765 43210',
     timeAgo: '3 mins ago',
-    unread: true
+    unread: true,
+    isDemoItem: true
   },
   {
     id: 'n2',
     deviceName: 'GPU-WORKER-01',
     message: 'CPU Utilization reached 91.2% (Limit: 85%)',
     recipient: 'ops-alerts@syspulse.dev',
+    phonePreview: '+91 98765 43211',
     timeAgo: '19 mins ago',
-    unread: true
+    unread: true,
+    isDemoItem: true
   },
   {
     id: 'n3',
     deviceName: 'EDGE-GATEWAY-04',
     message: 'Heartbeat Offline reached Timeout (Limit: 60s)',
     recipient: 'user@syspulse.dev',
+    phonePreview: '+91 98765 43210',
     timeAgo: '1 hour ago',
-    unread: false
+    unread: false,
+    isDemoItem: true
   }
 ];
+
+function normalizeBackendAlert(item) {
+  return {
+    id: item.id,
+    deviceName: item.device_name || item.deviceName || item.device_id || 'SERVER-NODE',
+    message:
+      item.message ||
+      `${(item.metric_type || 'Metric').toUpperCase()} reached ${item.metric_value} (Limit: ${item.threshold_value})`,
+    recipient: item.recipient || 'ops-alerts@syspulse.dev',
+    phonePreview: item.phonePreview || '+91 98765 43210',
+    timeAgo: item.triggered_at ? new Date(item.triggered_at).toLocaleTimeString() : 'Just now',
+    unread: item.status === 'active' || item.unread !== false,
+    isDemoItem: false
+  };
+}
 
 export default function App() {
   const [users, setUsers] = useState(INITIAL_USERS);
@@ -106,6 +132,8 @@ export default function App() {
 
   const [alertRules, setAlertRules] = useState(INITIAL_ALERT_RULES);
   const [dispatchedAlerts, setDispatchedAlerts] = useState(INITIAL_DISPATCHED_ALERTS);
+  const [toastAlert, setToastAlert] = useState(null);
+  const seenAlertIdsRef = useRef(new Set(INITIAL_DISPATCHED_ALERTS.map((a) => a.id)));
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newDeviceName, setNewDeviceName] = useState('');
@@ -154,17 +182,56 @@ export default function App() {
   const loadDevices = async () => {
     if (!session?.access_token || currentUser?.role !== 'user') return;
 
-    try {
-      const fetchedDevices = await getDevices(session.access_token);
-      setDevices(fetchedDevices);
-      if (fetchedDevices.length > 0) {
-        setSelectedDeviceId(fetchedDevices[0].id);
+      try {
+        const fetchedDevices = await getDevices(session.access_token);
+        setDevices(fetchedDevices);
+        if (fetchedDevices.length > 0) {
+          setSelectedDeviceId(fetchedDevices[0].id);
+        }
+      } catch (error) {
+        setAuthError(error.message || 'Failed to load devices');
       }
-    } catch (error) {
-      setAuthError(error.message || 'Failed to load devices');
-    }
-  };
+    };
 
+    loadDevices();
+  }, [session]);
+
+  useEffect(() => {
+    if (!session?.access_token) return;
+
+    let cancelled = false;
+
+    const pollAlerts = async () => {
+      try {
+        const payload = await getAlerts(session.access_token);
+        const list = Array.isArray(payload) ? payload : payload?.data || payload?.alerts || [];
+        if (cancelled || list.length === 0) return;
+
+        const formatted = list.map(normalizeBackendAlert);
+        const freshAlerts = formatted.filter((item) => !seenAlertIdsRef.current.has(item.id));
+        formatted.forEach((item) => seenAlertIdsRef.current.add(item.id));
+
+        if (freshAlerts.length > 0) {
+          setDispatchedAlerts((prev) => {
+            const existing = new Set(prev.map((a) => a.id));
+            const uniqueFresh = freshAlerts.filter((a) => !existing.has(a.id));
+            return [...uniqueFresh, ...prev];
+          });
+          setToastAlert(freshAlerts[0]);
+        }
+      } catch {
+        // Keep existing demo/dispatched alerts when backend polling fails
+      }
+    };
+
+    pollAlerts();
+    const timer = setInterval(pollAlerts, 5000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [session]);
   loadDevices();
 }, [session, currentUser]);
 
@@ -234,6 +301,21 @@ useEffect(() => {
     }
   }, [currentUser, devices, selectedDeviceId]);
 
+  const handleAcknowledgeToast = async (alertItem) => {
+    if (!alertItem) return;
+    setDispatchedAlerts((prev) =>
+      prev.map((a) => (a.id === alertItem.id ? { ...a, unread: false } : a))
+    );
+    if (!alertItem.isDemoItem && session?.access_token) {
+      try {
+        await acknowledgeAlert(alertItem.id, session.access_token);
+      } catch {
+        // Ignore backend error in demo mode
+      }
+    }
+    setToastAlert(null);
+  };
+
   const handleQuickFill = (roleType) => {
     setAuthMode('login');
     setAuthError('');
@@ -247,49 +329,49 @@ useEffect(() => {
     }
   };
 
-const handleLoginSubmit = async (e) => {
-  e.preventDefault();
-  setAuthError('');
-  setAuthSuccess('');
+  const handleLoginSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthSuccess('');
 
-  try {
-    const result = await loginUser(loginIdentifier.trim(), loginPassword);
+    try {
+      const result = await loginUser(loginIdentifier.trim(), loginPassword);
 
-    const profile = await getCurrentUser(result.session.access_token);
+      const profile = await getCurrentUser(result.session.access_token);
 
-    setCurrentUser(profile);
-    setSession(result.session);
-    setLoginPassword('');
-  } catch (error) {
-    setAuthError(error.message || 'Login failed');
-  }
-};
+      setCurrentUser(profile);
+      setSession(result.session);
+      setLoginPassword('');
+    } catch (error) {
+      setAuthError(error.message || 'Login failed');
+    }
+  };
 
   const handleRegisterSubmit = async (e) => {
-  e.preventDefault();
-  setAuthError('');
-  setAuthSuccess('');
+    e.preventDefault();
+    setAuthError('');
+    setAuthSuccess('');
 
-  try {
-    await registerUser(
-      regUsername.trim(),
-      regEmail.trim(),
-      regPassword
-    );
+    try {
+      await registerUser(
+        regUsername.trim(),
+        regEmail.trim(),
+        regPassword
+      );
 
-    setAuthSuccess(
-      'Registration successful. Check your email to confirm your account before logging in.'
-    );
+      setAuthSuccess(
+        'Registration successful. Check your email to confirm your account before logging in.'
+      );
 
-    setAuthMode('login');
-    setLoginIdentifier(regEmail.trim());
-    setRegUsername('');
-    setRegEmail('');
-    setRegPassword('');
-  } catch (error) {
-    setAuthError(error.message || 'Registration failed');
-  }
-};
+      setAuthMode('login');
+      setLoginIdentifier(regEmail.trim());
+      setRegUsername('');
+      setRegEmail('');
+      setRegPassword('');
+    } catch (error) {
+      setAuthError(error.message || 'Registration failed');
+    }
+  };
 
   const handleLogout = async () => {
   try {
@@ -301,6 +383,7 @@ const handleLoginSubmit = async (e) => {
   } finally {
     setCurrentUser(null);
     setSession(null);
+    setToastAlert(null);
     setAuthError('');
     setAuthSuccess('');
   }
@@ -377,75 +460,128 @@ const handleLoginSubmit = async (e) => {
     );
   };
 
+  const renderToastPopup = () => {
+    if (!toastAlert) return null;
+
+    return (
+      <div className="fixed bottom-5 right-5 z-50 w-96 max-w-[92vw] rounded-xl border border-slate-700 bg-slate-900 p-4 text-slate-100 shadow-2xl">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <span className="inline-block rounded bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-300">
+              ALERT TRIGGERED (DEMO LOG)
+            </span>
+            <h4 className="mt-1 text-sm font-bold text-white">{toastAlert.deviceName}</h4>
+            <p className="mt-0.5 text-sm text-slate-300">{toastAlert.message}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToastAlert(null)}
+            className="text-xs font-medium text-slate-400 hover:text-white"
+          >
+            Dismiss
+          </button>
+        </div>
+
+        <div className="mt-3 space-y-1 rounded-lg border border-slate-800 bg-slate-950/80 p-2.5 text-xs text-slate-300">
+          <div>
+            <span className="font-semibold text-emerald-400">Email preview:</span> {toastAlert.recipient} (Simulated)
+          </div>
+          <div>
+            <span className="font-semibold text-sky-400">SMS preview:</span> {toastAlert.phonePreview} (Simulated)
+          </div>
+        </div>
+
+        <div className="mt-3 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => handleAcknowledgeToast(toastAlert)}
+            className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+          >
+            Acknowledge
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   if (!currentUser) {
     return (
-      <LoginRegister
-        authMode={authMode}
-        setAuthMode={setAuthMode}
-        loginIdentifier={loginIdentifier}
-        setLoginIdentifier={setLoginIdentifier}
-        loginPassword={loginPassword}
-        setLoginPassword={setLoginPassword}
-        regUsername={regUsername}
-        setRegUsername={setRegUsername}
-        regEmail={regEmail}
-        setRegEmail={regEmail}
-        regPassword={regPassword}
-        setRegPassword={regPassword}
-        regRole={regRole}
-        setRegRole={setRegRole}
-        authError={authError}
-        authSuccess={authSuccess}
-        handleQuickFill={handleQuickFill}
-        handleLoginSubmit={handleLoginSubmit}
-        handleRegisterSubmit={handleRegisterSubmit}
-      />
+      <>
+        <LoginRegister
+          authMode={authMode}
+          setAuthMode={setAuthMode}
+          loginIdentifier={loginIdentifier}
+          setLoginIdentifier={setLoginIdentifier}
+          loginPassword={loginPassword}
+          setLoginPassword={setLoginPassword}
+          regUsername={regUsername}
+          setRegUsername={regUsername}
+          regEmail={regEmail}
+          setRegEmail={regEmail}
+          regPassword={regPassword}
+          setRegPassword={regPassword}
+          regRole={regRole}
+          setRegRole={setRegRole}
+          authError={authError}
+          authSuccess={authSuccess}
+          handleQuickFill={handleQuickFill}
+          handleLoginSubmit={handleLoginSubmit}
+          handleRegisterSubmit={handleRegisterSubmit}
+        />
+        {renderToastPopup()}
+      </>
     );
   }
 
   if (currentUser.role === 'user') {
     return (
-      <UserDashboard
-        currentUser={currentUser}
-        session={session}
-        devices={devices}
-        setDevices={setDevices}
-        selectedDeviceId={selectedDeviceId}
-        setSelectedDeviceId={setSelectedDeviceId}
-        deviceHistory={deviceHistory}
-        isAddModalOpen={isAddModalOpen}
-        setIsAddModalOpen={setIsAddModalOpen}
-        newDeviceName={newDeviceName}
-        setNewDeviceName={setNewDeviceName}
-        newDeviceOs={newDeviceOs}
-        setNewDeviceOs={setNewDeviceOs}
-        generatedDevice={generatedDevice}
-        setGeneratedDevice={setGeneratedDevice}
-        copiedCmd={copiedCmd}
-        handleCreateDevice={handleCreateDevice}
-        getPowerShellCommand={getPowerShellCommand}
-        handleCopyCommand={handleCopyCommand}
-        handleLogout={handleLogout}
-        alertRules={alertRules}
-        setAlertRules={setAlertRules}
-        dispatchedAlerts={dispatchedAlerts}
-        setDispatchedAlerts={setDispatchedAlerts}
-      />
+      <>
+        <UserDashboard
+          currentUser={currentUser}
+          session={session}
+          devices={devices}
+          setDevices={setDevices}
+          selectedDeviceId={selectedDeviceId}
+          setSelectedDeviceId={setSelectedDeviceId}
+          deviceHistory={deviceHistory}
+          isAddModalOpen={isAddModalOpen}
+          setIsAddModalOpen={setIsAddModalOpen}
+          newDeviceName={newDeviceName}
+          setNewDeviceName={setNewDeviceName}
+          newDeviceOs={newDeviceOs}
+          setNewDeviceOs={setNewDeviceOs}
+          generatedDevice={generatedDevice}
+          setGeneratedDevice={setGeneratedDevice}
+          copiedCmd={copiedCmd}
+          handleCreateDevice={handleCreateDevice}
+          getPowerShellCommand={getPowerShellCommand}
+          handleCopyCommand={handleCopyCommand}
+          handleLogout={handleLogout}
+          alertRules={alertRules}
+          setAlertRules={setAlertRules}
+          dispatchedAlerts={dispatchedAlerts}
+          setDispatchedAlerts={setDispatchedAlerts}
+        />
+        {renderToastPopup()}
+      </>
     );
   }
 
   return (
-    <AdminDashboard
-      currentUser={currentUser}
-      users={users}
-      devices={devices}
-      adminTab={adminTab}
-      setAdminTab={setAdminTab}
-      globalInfluxHistory={globalInfluxHistory}
-      handleToggleUserStatus={handleToggleUserStatus}
-      handleDeleteUser={handleDeleteUser}
-      handleToggleDeviceStatus={handleToggleDeviceStatus}
-      handleLogout={handleLogout}
-    />
+    <>
+      <AdminDashboard
+        currentUser={currentUser}
+        users={users}
+        devices={devices}
+        adminTab={adminTab}
+        setAdminTab={setAdminTab}
+        globalInfluxHistory={globalInfluxHistory}
+        handleToggleUserStatus={handleToggleUserStatus}
+        handleDeleteUser={handleDeleteUser}
+        handleToggleDeviceStatus={handleToggleDeviceStatus}
+        handleLogout={handleLogout}
+      />
+      {renderToastPopup()}
+    </>
   );
 }
