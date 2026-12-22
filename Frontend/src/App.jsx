@@ -4,6 +4,7 @@ import UserDashboard from './pages/UserDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import { loginUser, registerUser, getCurrentUser } from './api/authApi';
 import { getDevices } from './api/deviceApi';
+import { getAdminUsers, deleteAdminUser } from './api/adminApi';
 import { getAlerts, getAlertRules, acknowledgeAlert } from './api/alertApi';
 
 function normalizeBackendAlert(item) {
@@ -16,7 +17,7 @@ function normalizeBackendAlert(item) {
     recipient: item.recipient || item.email || 'Registered Email',
     phonePreview: item.phonePreview || 'SMS Log Enabled',
     timeAgo: item.triggered_at ? new Date(item.triggered_at).toLocaleTimeString() : 'Just now',
-    unread: item.status === 'active' || item.unread !== false
+    unread: item.status === 'active'
   };
 }
 
@@ -29,13 +30,24 @@ function normalizeBackendRule(rule) {
     metricKey: rule.metric_type || 'cpu',
     threshold: rule.threshold_value ?? rule.threshold ?? 80,
     recipient: rule.recipient || 'Registered Email',
-    cooldown: rule.cooldown || '15 mins',
-    enabled: rule.is_active !== false
+    cooldown: `${rule.cooldown_minutes ?? 15} minutes`,
+    enabled: rule.is_enabled !== false
+  };
+}
+
+function normalizeAdminUser(user) {
+  return {
+    id: user.id,
+    username: user.full_name || user.email,
+    email: user.email,
+    role: user.role,
+    createdAt: user.created_at ? new Date(user.created_at).toLocaleDateString() : '—'
   };
 }
 
 export default function App() {
   const [users, setUsers] = useState([]);
+  const [usersError, setUsersError] = useState('');
   const [devices, setDevices] = useState([]);
   const [currentUser, setCurrentUser] = useState(null);
   const [session, setSession] = useState(null);
@@ -52,7 +64,6 @@ export default function App() {
 
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
   const [deviceHistory, setDeviceHistory] = useState({});
-  const [globalInfluxHistory, setGlobalInfluxHistory] = useState([]);
 
   const [alertRules, setAlertRules] = useState([]);
   const [dispatchedAlerts, setDispatchedAlerts] = useState([]);
@@ -94,6 +105,30 @@ export default function App() {
 
     loadInitialBackendData();
   }, [session]);
+
+  // Admins: load every registered user from the backend
+  useEffect(() => {
+    if (currentUser?.role !== 'admin' || !session?.access_token) return;
+
+    let cancelled = false;
+
+    const loadUsers = async () => {
+      try {
+        const list = await getAdminUsers(session.access_token);
+        if (cancelled) return;
+        setUsers((Array.isArray(list) ? list : []).map(normalizeAdminUser));
+        setUsersError('');
+      } catch (error) {
+        if (!cancelled) setUsersError(error.message || 'Failed to load users');
+      }
+    };
+
+    loadUsers();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, session]);
 
   // Poll real triggered alerts from Supabase backend every 5 seconds
   useEffect(() => {
@@ -214,39 +249,14 @@ export default function App() {
     setCurrentUser(null);
     setSession(null);
     setDevices([]);
+    setUsers([]);
+    setUsersError('');
     setAlertRules([]);
     setDispatchedAlerts([]);
     seenAlertIdsRef.current.clear();
     setToastAlert(null);
     setAuthError('');
     setAuthSuccess('');
-  };
-
-  const handleCreateDevice = (e) => {
-    e.preventDefault();
-    if (!newDeviceName.trim() || !currentUser) return;
-
-    const newDevId = `dev_win_${Math.floor(1000 + Math.random() * 9000)}`;
-    const created = {
-      id: newDevId,
-      userId: currentUser.id,
-      ownerName: currentUser.username,
-      name: newDeviceName.trim().toUpperCase(),
-      os: newDeviceOs,
-      ip: `192.168.1.${Math.floor(100 + Math.random() * 140)}`,
-      status: 'offline',
-      cpu: 0,
-      ram: 0,
-      disk: 0,
-      uptime: '0d 00h 00m',
-      lastSeen: 'Never'
-    };
-
-    setDevices((prev) => [...prev, created]);
-    setSelectedDeviceId(newDevId);
-    setGeneratedDevice(created);
-    setNewDeviceName('');
-    setCopiedCmd(false);
   };
 
   const getPowerShellCommand = (device) => {
@@ -261,23 +271,17 @@ export default function App() {
     setTimeout(() => setCopiedCmd(false), 2500);
   };
 
-  const handleToggleUserStatus = (userId) => {
-    if (userId === currentUser.id) return;
-    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, status: u.status === 'active' ? 'suspended' : 'active' } : u)));
-  };
+  const handleDeleteUser = async (userId) => {
+    if (userId === currentUser.id || !session?.access_token) return;
 
-  const handleDeleteUser = (userId) => {
-    if (userId === currentUser.id) return;
-    setUsers((prev) => prev.filter((u) => u.id !== userId));
-    setDevices((prev) => prev.filter((d) => d.userId !== userId));
-  };
-
-  const handleToggleDeviceStatus = (deviceId) => {
-    setDevices((prev) =>
-      prev.map((d) =>
-        d.id === deviceId ? { ...d, status: d.status === 'online' ? 'offline' : 'online', lastSeen: d.status === 'online' ? '2 mins ago' : 'Just now' } : d
-      )
-    );
+    try {
+      await deleteAdminUser(session.access_token, userId);
+      setUsers((prev) => prev.filter((u) => u.id !== userId));
+      setDevices((prev) => prev.filter((d) => d.userId !== userId));
+      setUsersError('');
+    } catch (error) {
+      setUsersError(error.message || 'Failed to delete user');
+    }
   };
 
   const renderToastPopup = () => {
@@ -335,11 +339,11 @@ export default function App() {
           loginPassword={loginPassword}
           setLoginPassword={setLoginPassword}
           regUsername={regUsername}
-          setRegUsername={regUsername}
+          setRegUsername={setRegUsername}
           regEmail={regEmail}
-          setRegEmail={regEmail}
+          setRegEmail={setRegEmail}
           regPassword={regPassword}
-          setRegPassword={regPassword}
+          setRegPassword={setRegPassword}
           regRole={regRole}
           setRegRole={setRegRole}
           authError={authError}
@@ -373,7 +377,6 @@ export default function App() {
           generatedDevice={generatedDevice}
           setGeneratedDevice={setGeneratedDevice}
           copiedCmd={copiedCmd}
-          handleCreateDevice={handleCreateDevice}
           getPowerShellCommand={getPowerShellCommand}
           handleCopyCommand={handleCopyCommand}
           handleLogout={handleLogout}
@@ -392,13 +395,11 @@ export default function App() {
       <AdminDashboard
         currentUser={currentUser}
         users={users}
+        usersError={usersError}
         devices={devices}
         adminTab={adminTab}
         setAdminTab={setAdminTab}
-        globalInfluxHistory={globalInfluxHistory}
-        handleToggleUserStatus={handleToggleUserStatus}
         handleDeleteUser={handleDeleteUser}
-        handleToggleDeviceStatus={handleToggleDeviceStatus}
         handleLogout={handleLogout}
       />
       {renderToastPopup()}

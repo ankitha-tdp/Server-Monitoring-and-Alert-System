@@ -11,7 +11,7 @@ SysPulse is a React-based device monitoring dashboard.
 - Device monitoring
 - Telemetry charts
 - Add device interface
-- Simulated device data
+- Admin view of registered users and devices
 
 ## Technologies Used
 
@@ -53,6 +53,5 @@ npm run build
 
 ## Note
 
-This project currently uses simulated frontend data.
-
-A backend and real device connection need to be implemented separately.
+The frontend talks to the Express backend in `../Backend` (Supabase for auth, users and devices; InfluxDB for telemetry).
+Copy `.env.example` to `.env` and set `VITE_API_URL` to the backend URL.

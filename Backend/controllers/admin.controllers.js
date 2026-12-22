@@ -31,6 +31,7 @@ export const getAllDevices = async (req, res) => {
         const { data, error } = await supabase
             .from('devices')
             .select('*')
+            .is('decommissioned_at', null)
             .order('created_at', { ascending: false });
 
         if (error) throw error;

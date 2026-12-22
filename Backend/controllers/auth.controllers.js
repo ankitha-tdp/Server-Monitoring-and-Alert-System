@@ -63,7 +63,7 @@ export const getMe = async (req, res) => {
     try {
         const { data: profile, error } = await supabase
             .from('profiles')
-            .select('role')
+            .select('role, full_name')
             .eq('id', req.user.id)
             .single();
 
@@ -77,7 +77,8 @@ export const getMe = async (req, res) => {
             message: 'User authenticated successfully',
             user: {
                 ...req.user,
-                role: profile.role
+                role: profile.role,
+                username: profile.full_name || req.user.email
             }
         });
 

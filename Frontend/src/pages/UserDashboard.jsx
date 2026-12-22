@@ -161,21 +161,18 @@ export default function UserDashboard({
   const myDevices = deviceList.filter((d) => (d.userId ?? d.user_id) === currentUser?.id);
   const fleetSource = myDevices.length > 0 ? myDevices : deviceList;
 
-  const isDeviceAlert = (d) => d.status !== 'online' || d.cpu > 80 || d.ram > 85;
-  const onlineCount = fleetSource.filter((d) => d.status === 'online').length;
+  const isDeviceAlert = (d) => d.cpu > 80 || d.ram > 85;
   const warningCount = fleetSource.filter(isDeviceAlert).length;
+  const healthyCount = fleetSource.length - warningCount;
 
   const filteredFleet = fleetSource.filter((dev) => {
     const q = searchQuery.trim().toLowerCase();
     const devName = dev.name || dev.device_name || '';
-    const devIp = dev.ip || dev.ip_address || '';
     const matchesSearch =
       !q ||
       devName.toLowerCase().includes(q) ||
-      dev.id?.toLowerCase().includes(q) ||
-      devIp.toLowerCase().includes(q);
+      dev.id?.toLowerCase().includes(q);
     if (!matchesSearch) return false;
-    if (fleetFilter === 'online') return dev.status === 'online';
     if (fleetFilter === 'alert') return isDeviceAlert(dev);
     return true;
   });
@@ -330,8 +327,6 @@ export default function UserDashboard({
           ...rawDevice,
           id: rawDevice.id,
           name: rawDevice.device_name || rawDevice.name,
-          status: rawDevice.agent_status || 'offline',
-          ip: rawDevice.ip_address || rawDevice.ip || '',
           os: rawDevice.os_name || rawDevice.os || 'Windows',
           userId: rawDevice.user_id || rawDevice.userId,
         };
@@ -572,7 +567,7 @@ export default function UserDashboard({
 
       <FleetSummaryBar
         totalCount={fleetSource.length}
-        onlineCount={onlineCount}
+        healthyCount={healthyCount}
         warningCount={warningCount}
       />
 
@@ -581,7 +576,6 @@ export default function UserDashboard({
           <DeviceSidebar
             devices={filteredFleet}
             totalCount={fleetSource.length}
-            onlineCount={onlineCount}
             alertCount={warningCount}
             selectedDeviceId={activeDevice?.id}
             onSelectDevice={setSelectedDeviceId}
@@ -602,10 +596,6 @@ export default function UserDashboard({
                       <h2 className="text-lg font-bold text-white tracking-tight">
                         {activeDevice.name || activeDevice.device_name}
                       </h2>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                        {activeDevice.status || 'online'}
-                      </span>
                       <span className="px-2.5 py-0.5 rounded-md text-[11px] font-mono bg-slate-950 text-slate-300 border border-slate-800">
                         device_id: {activeDevice.id}
                       </span>
@@ -626,8 +616,7 @@ export default function UserDashboard({
                       </button>
                     </div>
                     <p className="text-xs text-slate-400 font-mono">
-                      {activeDevice.os || activeDevice.os_name || 'Windows'} • Host IP:{' '}
-                      {activeDevice.ip || activeDevice.ip_address || '—'} • Bucket: hardware-metrics
+                      {activeDevice.os || activeDevice.os_name || 'Windows'} • Bucket: hardware-metrics
                     </p>
                   </div>
 

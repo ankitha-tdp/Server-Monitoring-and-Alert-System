@@ -4,7 +4,6 @@ import { Plus, Search } from 'lucide-react';
 export default function DeviceSidebar({
   devices = [],
   totalCount = 0,
-  onlineCount = 0,
   alertCount = 0,
   selectedDeviceId,
   onSelectDevice,
@@ -38,12 +37,12 @@ export default function DeviceSidebar({
           type="text"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search name, device_id, IP..."
+          placeholder="Search name or device_id..."
           className="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 focus:border-emerald-500 text-xs text-white placeholder-slate-500 focus:outline-none"
         />
       </div>
 
-      <div className="grid grid-cols-3 gap-1.5 text-[11px] font-medium">
+      <div className="grid grid-cols-2 gap-1.5 text-[11px] font-medium">
         <button
           type="button"
           onClick={() => onFilterChange('all')}
@@ -54,17 +53,6 @@ export default function DeviceSidebar({
           }`}
         >
           All ({totalCount})
-        </button>
-        <button
-          type="button"
-          onClick={() => onFilterChange('online')}
-          className={`py-1.5 rounded-lg border transition-colors ${
-            filter === 'online'
-              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-              : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          Online ({onlineCount})
         </button>
         <button
           type="button"
@@ -83,8 +71,6 @@ export default function DeviceSidebar({
         {devices.map((dev) => {
           const isSelected = dev.id === selectedDeviceId;
           const devAlert = isAlertDevice(dev);
-          const isOffline = dev.status !== 'online';
-          const statusLabel = isOffline ? 'offline' : devAlert ? 'warning' : 'online';
 
           return (
             <button
@@ -99,22 +85,13 @@ export default function DeviceSidebar({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-xs truncate">{dev.name}</span>
-                <span
-                  className={`inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full ${
-                    isOffline
-                      ? 'bg-slate-800 text-slate-400'
-                      : devAlert
-                        ? 'bg-amber-500/15 text-amber-300'
-                        : 'bg-emerald-500/15 text-emerald-300'
-                  }`}
-                >
-                  {statusLabel}
-                </span>
+                {devAlert && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
+                    warning
+                  </span>
+                )}
               </div>
-              <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 mt-1">
-                <span className="truncate">{dev.id}</span>
-                <span>{dev.ip}</span>
-              </div>
+              <div className="text-[11px] font-mono text-slate-500 mt-1 truncate">{dev.id}</div>
             </button>
           );
         })}
