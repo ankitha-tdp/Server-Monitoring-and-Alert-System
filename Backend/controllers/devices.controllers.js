@@ -13,7 +13,6 @@ export const registerDevice = async (req, res) => {
     const {
       device_name,
       hostname,
-      ip_address,
       os_name,
       os_version
     } = req.body;
@@ -38,7 +37,6 @@ export const registerDevice = async (req, res) => {
       user_id: userId,
       device_name: device_name.trim(),
       hostname: hostname.trim(),
-      ip_address: ip_address || null,
       os_name: os_name || 'Windows',
       os_version: os_version || '11',
       agent_status: 'offline'
@@ -65,11 +63,24 @@ export const registerDevice = async (req, res) => {
 export const updateDevice = async (req, res) => {
   try {
     const { deviceId } = req.params;
-    const { device_name, agent_status } = req.body;
+    const { device_name, os_name } = req.body;
+
+    // Only update the fields that were actually sent
+    const updates = {};
+    if (typeof device_name === 'string' && device_name.trim()) {
+      updates.device_name = device_name.trim();
+    }
+    if (typeof os_name === 'string' && os_name.trim()) {
+      updates.os_name = os_name.trim();
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ success: false, error: 'Nothing to update' });
+    }
 
     const { data, error } = await supabase
       .from('devices')
-      .update({ device_name, agent_status })
+      .update(updates)
       .eq('id', deviceId)
       .eq('user_id', req.user.id)
       .select();

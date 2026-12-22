@@ -43,6 +43,7 @@ export const fetchDevicesByRole = async (userId) => {
   let query = supabase
     .from('devices')
     .select('*')
+    .is('decommissioned_at', null)
     .order('created_at', { ascending: false });
 
   if (profile.role !== 'admin') {

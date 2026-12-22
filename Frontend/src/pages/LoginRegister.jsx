@@ -25,15 +25,14 @@ export default function LoginRegister({
           </div>
         </div>
         <div className="hidden sm:flex items-center gap-4 text-xs text-slate-400 font-mono">
-          <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />Node/Express API: Online</span>
-          <span className="flex items-center gap-1.5"><Database className="w-3.5 h-3.5 text-cyan-400" />InfluxDB OSS: Ready</span>
+          <span className="flex items-center gap-1.5"><Database className="w-3.5 h-3.5 text-cyan-400" />InfluxDB Telemetry</span>
         </div>
       </header>
 
       <main className="max-w-5xl w-full mx-auto my-auto py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
         <div className="lg:col-span-6 space-y-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 text-xs font-medium">
-            <Terminal className="w-3.5 h-3.5" /> Custom JWT + SQLite Role-Based Telemetry
+            <Terminal className="w-3.5 h-3.5" /> Supabase Auth + Role-Based Telemetry
           </div>
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white leading-tight">
             Real-Time Hardware Telemetry & Edge Monitoring
@@ -58,7 +57,7 @@ export default function LoginRegister({
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1.5">Email</label>
-                  <input type="text" required value={loginIdentifier} onChange={(e) => setLoginIdentifier(e.target.value)} placeholder="admin" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none" />
+                  <input type="email" required value={loginIdentifier} onChange={(e) => setLoginIdentifier(e.target.value)} placeholder="you@example.com" className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none" />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1.5">Password</label>

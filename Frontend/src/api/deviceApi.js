@@ -28,8 +28,6 @@ export async function getDevices(accessToken) {
  return (data.devices ?? []).map((device) => ({
   ...device,
   name: device.device_name,
-  status: device.agent_status,
-  ip: device.ip_address,
   os: device.os_name,
   userId: device.user_id,
 }));

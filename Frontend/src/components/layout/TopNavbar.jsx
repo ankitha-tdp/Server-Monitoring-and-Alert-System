@@ -146,7 +146,7 @@ export default function TopNavbar({
             title="Logout / Switch Role"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Logout / Switch Role</span>
+            <span className="hidden sm:inline">Logout</span>
           </button>
         </div>
       </div>
