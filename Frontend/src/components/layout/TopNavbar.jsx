@@ -107,14 +107,15 @@ export default function TopNavbar({
                         key={item.id}
                         className="p-3 rounded-xl bg-slate-950/90 border border-slate-800/90 text-xs space-y-1"
                       >
-                        <div className="flex items-center justify-between font-mono text-[11px]">
-                          <span className="font-bold text-white">{item.deviceName}</span>
-                          <span className="text-slate-500">{item.timeAgo}</span>
+                        <div className="flex items-start justify-between gap-2 font-mono text-[11px]">
+                          <span className="font-bold text-white break-all">
+                            {item.deviceName}
+                          </span>
+                          <span className="text-slate-500 shrink-0 text-right">
+                            {item.timestamp || item.timeAgo}
+                          </span>
                         </div>
                         <div className="text-amber-400 font-medium">{item.message}</div>
-                        <div className="text-[11px] font-mono text-slate-400">
-                          Emailed to: {item.recipient}
-                        </div>
                       </div>
                     ))
                   )}

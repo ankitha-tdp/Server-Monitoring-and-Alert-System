@@ -7,16 +7,45 @@ import { getDevices } from './api/deviceApi';
 import { getAdminUsers, deleteAdminUser } from './api/adminApi';
 import { getAlerts, getAlertRules, acknowledgeAlert } from './api/alertApi';
 
-function normalizeBackendAlert(item) {
+function formatAlertDateTime(value) {
+  if (!value) return 'Just now';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+
+  return date.toLocaleString(undefined, {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+}
+
+function normalizeBackendAlert(item, deviceList = []) {
+  const matchedDevice = deviceList.find(
+    (d) => d.id === item.device_id || d.id === item.deviceId
+  );
+  const resolvedDeviceName =
+    item.device_name ||
+    item.deviceName ||
+    matchedDevice?.name ||
+    matchedDevice?.device_name ||
+    item.device_id ||
+    'SERVER-NODE';
+
+  const formattedDateTime = formatAlertDateTime(item.triggered_at);
+
   return {
     id: item.id,
-    deviceName: item.device_name || item.deviceName || item.device_id || 'SERVER-NODE',
+    deviceName: resolvedDeviceName,
     message:
       item.message ||
       `${(item.metric_type || 'Metric').toUpperCase()} reached ${item.metric_value} (Limit: ${item.threshold_value})`,
     recipient: item.recipient || item.email || 'Registered Email',
     phonePreview: item.phonePreview || 'SMS Log Enabled',
-    timeAgo: item.triggered_at ? new Date(item.triggered_at).toLocaleTimeString() : 'Just now',
+    timestamp: formattedDateTime,
+    timeAgo: formattedDateTime,
     unread: item.status === 'active'
   };
 }
@@ -142,7 +171,7 @@ export default function App() {
         const list = Array.isArray(payload) ? payload : payload?.data || payload?.alerts || [];
         if (cancelled) return;
 
-        const formatted = list.map(normalizeBackendAlert);
+        const formatted = list.map((item) => normalizeBackendAlert(item, devices));
         const freshAlerts = formatted.filter((item) => !seenAlertIdsRef.current.has(item.id));
         formatted.forEach((item) => seenAlertIdsRef.current.add(item.id));
 
@@ -163,7 +192,7 @@ export default function App() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [session]);
+  }, [session, devices]);
 
   useEffect(() => {
     if (currentUser && currentUser.role === 'user') {
