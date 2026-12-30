@@ -8,13 +8,19 @@ export default function MetricChartCard({
   color = '#34d399',
   unit = '%',
   threshold = null,
-  icon = null
+  icon = null,
+  isStale = false,
+  scaleMax = 100
 }) {
   const safeData = Array.isArray(data) ? data : [];
-  const latestVal =
-    safeData.length > 0 && typeof safeData[safeData.length - 1]?.[metricKey] === 'number'
-      ? safeData[safeData.length - 1][metricKey].toFixed(1)
-      : '0.0';
+  const validPoints = safeData.filter((point) =>
+    Number.isFinite(Number(point?.[metricKey])) && point?.[metricKey] !== null
+  );
+  const latestPoint = validPoints[validPoints.length - 1];
+  const latestVal = latestPoint ? Number(latestPoint[metricKey]).toFixed(1) : 'N/A';
+  const chartMax = metricKey === 'disk'
+    ? Math.max(1, Math.ceil(Math.max(0, ...validPoints.map((point) => Number(point[metricKey]))) * 1.2))
+    : scaleMax;
 
   const width = 420;
   const height = 140;
@@ -26,23 +32,25 @@ export default function MetricChartCard({
   const plotH = height - padTop - padBottom;
 
   const points = safeData.map((pt, idx) => {
-    const val = Math.min(100, Math.max(0, Number(pt?.[metricKey] ?? 0)));
+    const rawValue = pt?.[metricKey];
+    if (rawValue === null || rawValue === undefined || !Number.isFinite(Number(rawValue))) return null;
+    const val = Math.max(0, Number(rawValue));
     const x =
       safeData.length <= 1
         ? padLeft + plotW / 2
         : padLeft + (idx / (safeData.length - 1)) * plotW;
-    const y = padTop + plotH - (val / 100) * plotH;
+    const y = padTop + plotH - (Math.min(chartMax, val) / chartMax) * plotH;
     return { x, y, val, time: pt?.time || '' };
   });
 
-  const linePath =
-    points.length > 0
-      ? points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
-      : '';
+  const plottedPoints = points.filter(Boolean);
+  const linePath = plottedPoints.length > 0
+    ? plottedPoints.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ')
+    : '';
 
   const areaPath =
-    points.length > 0
-      ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`
+    plottedPoints.length > 0
+      ? `${linePath} L ${plottedPoints[plottedPoints.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} L ${plottedPoints[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`
       : '';
 
   const thresholdY =
@@ -72,10 +80,10 @@ export default function MetricChartCard({
         <div className="text-right font-mono">
           <div className="text-xl font-bold leading-none" style={{ color }}>
             {latestVal}
-            <span className="text-xs font-normal text-slate-400 ml-0.5">{unit}</span>
+            {latestPoint && <span className="text-xs font-normal text-slate-400 ml-0.5">{unit}</span>}
           </div>
           <div className="text-[10px] text-slate-500 mt-1">
-            {typeof threshold === 'number' ? `Limit: ${threshold}${unit}` : 'No alert threshold'}
+            {isStale ? 'STALE DATA' : typeof threshold === 'number' ? `Limit: ${threshold}${unit}` : 'No alert threshold'}
           </div>
         </div>
       </div>
@@ -108,7 +116,7 @@ export default function MetricChartCard({
                   textAnchor="end"
                   className="fill-slate-500 font-mono text-[9px]"
                 >
-                  {tick}%
+                  {metricKey === 'disk' ? `${((tick / 100) * chartMax).toFixed(1)}` : `${tick}%`}
                 </text>
               </g>
             );
@@ -138,7 +146,7 @@ export default function MetricChartCard({
             />
           )}
 
-          {points.length > 0 && (
+          {plottedPoints.length > 0 && (
             <>
               <text
                 x={padLeft}
@@ -146,15 +154,15 @@ export default function MetricChartCard({
                 textAnchor="start"
                 className="fill-slate-500 font-mono text-[9px]"
               >
-                {points[0].time}
+                {plottedPoints[0].time}
               </text>
               <text
-                x={points[Math.floor(points.length / 2)].x}
+                x={plottedPoints[Math.floor(plottedPoints.length / 2)].x}
                 y={height - 6}
                 textAnchor="middle"
                 className="fill-slate-500 font-mono text-[9px]"
               >
-                {points[Math.floor(points.length / 2)].time}
+                {plottedPoints[Math.floor(plottedPoints.length / 2)].time}
               </text>
               <text
                 x={width - padRight}
@@ -162,7 +170,7 @@ export default function MetricChartCard({
                 textAnchor="end"
                 className="fill-slate-500 font-mono text-[9px]"
               >
-                {points[points.length - 1].time}
+                {plottedPoints[plottedPoints.length - 1].time}
               </text>
             </>
           )}

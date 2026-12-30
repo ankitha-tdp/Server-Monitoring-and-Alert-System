@@ -52,6 +52,9 @@ export const generateTelegrafConfig = (
 
 [[inputs.mem]]
 
+[[inputs.diskio]]
+  # Read/write byte counters used to calculate real disk throughput.
+
 [[inputs.disk]]
   ignore_fs = [
     "tmpfs",
