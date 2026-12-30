@@ -2,7 +2,7 @@ import React from 'react';
 import { Cpu, HardDrive, Database } from 'lucide-react';
 import MetricChartCard from './MetricChartCard';
 
-export default function TelemetryGrid({ data = [], thresholds = {} }) {
+export default function TelemetryGrid({ data = [], thresholds = {}, isStale = false }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
       <MetricChartCard
@@ -13,6 +13,7 @@ export default function TelemetryGrid({ data = [], thresholds = {} }) {
         color="#34d399"
         threshold={thresholds.cpu ?? null}
         icon={<Cpu className="w-4 h-4 text-emerald-400" />}
+        isStale={isStale}
       />
 
       <MetricChartCard
@@ -23,16 +24,19 @@ export default function TelemetryGrid({ data = [], thresholds = {} }) {
         color="#38bdf8"
         threshold={thresholds.ram ?? null}
         icon={<Database className="w-4 h-4 text-sky-400" />}
+        isStale={isStale}
       />
 
       <MetricChartCard
-        title="Disk I/O"
-        subtitle="measurement: disk • used_percent"
+        title="Disk Throughput"
+        subtitle="measurement: diskio • read + write MiB/s"
         metricKey="disk"
+        unit="MiB/s"
         data={data}
         color="#fbbf24"
-        threshold={thresholds.disk ?? null}
+        threshold={null}
         icon={<HardDrive className="w-4 h-4 text-amber-400" />}
+        isStale={isStale}
       />
     </div>
   );
